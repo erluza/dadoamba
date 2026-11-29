@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <title>Dado de localidades del AMBA</title>
+  <style>
+    :root {
+      --bg: #090c12;
+      --surface: #111622;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #f3f6fb;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --font-sans: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100dvh;
+      background-color: var(--bg);
+      background-image: radial-gradient(ellipse 75% 55% at 50% 25%, rgba(56, 189, 248, 0.08), transparent 70%);
+      color: var(--text);
+      font-family: var(--font-sans);
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button {
+      font: inherit;
+      color: inherit;
+    }
+
+    .app {
+      min-height: 100dvh;
+      max-width: 640px;
+      margin: 0 auto;
+      padding: clamp(20px, 4vh, 36px) clamp(16px, 4vw, 28px) clamp(14px, 2.5vh, 24px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+
+    .center-stage {
+      flex: 1 0 auto;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(20px, 3.5vh, 32px);
+    }
+
+    /* 3D Die — STRICTLY 1:1 square at every viewport */
+    .die-wrapper {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .die-hit {
+      --die-size: clamp(112px, min(32vw, 24dvh), 160px);
+      width: calc(var(--die-size) * 1.32);
+      height: calc(var(--die-size) * 1.32);
+      aspect-ratio: 1 / 1;
+      flex: 0 0 auto;
+      padding: 0;
+      margin: 0;
+      border: none;
+      border-radius: 28px;
+      background: radial-gradient(circle at 50% 50%, rgba(56, 189, 248, 0.07), transparent 68%);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      position: relative;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      transition: background 180ms ease;
+    }
+
+    .die-hit:hover {
+      background: radial-gradient(circle at 50% 50%, rgba(56, 189, 248, 0.14), transparent 70%);
+    }
+
+    /* Hover highlights only leaf faces so preserve-3d on .die-cube NEVER flattens */
+    .die-hit:hover .die-face {
+      border-color: rgba(56, 189, 248, 0.34);
+    }
+
+    .die-hit:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 4px;
+    }
+
+    .die-shadow {
+      position: absolute;
+      bottom: 6%;
+      width: calc(var(--die-size) * 0.9);
+      height: calc(var(--die-size) * 0.16);
+      background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.75), transparent 72%);
+      filter: blur(6px);
+      pointer-events: none;
+      transition: transform 280ms ease, opacity 280ms ease;
+    }
+
+    .die-hit.rolling .die-shadow {
+      transform: scale(0.78);
+      opacity: 0.45;
+    }
+
+    .die-scene {
+      width: var(--die-size);
+      height: var(--die-size);
+      aspect-ratio: 1 / 1;
+      flex: 0 0 auto;
+      perspective: calc(var(--die-size) * 5.2);
+      perspective-origin: 50% 50%;
+      pointer-events: none;
+    }
+
+    .die-cube {
+      width: var(--die-size);
+      height: var(--die-size);
+      aspect-ratio: 1 / 1;
+      position: relative;
+      transform-style: preserve-3d;
+      --half: calc(var(--die-size) / 2);
+      transform: rotateX(-22deg) rotateY(30deg) rotateZ(0deg);
+      transition: transform 580ms cubic-bezier(0.18, 0.9, 0.24, 1);
+      will-change: transform;
+    }
+
+    .die-core {
+      position: absolute;
+      inset: calc(var(--die-size) * 0.075);
+      border-radius: calc(var(--die-size) * 0.12);
+      background: #0c1018;
+      backface-visibility: visible;
+      pointer-events: none;
+    }
+    .die-core-x { transform: rotateX(90deg); }
+    .die-core-y { transform: rotateY(90deg); }
+    .die-core-z { transform: translateZ(0); }
+
+    .die-face {
+      position: absolute;
+      inset: 0;
+      width: var(--die-size);
+      height: var(--die-size);
+      aspect-ratio: 1 / 1;
+      border-radius: calc(var(--die-size) * 0.16);
+      background: linear-gradient(145deg, #273044 0%, #192030 52%, #111622 100%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow:
+        inset 0 2px 3px rgba(255, 255, 255, 0.11),
+        inset 0 -6px 12px rgba(0, 0, 0, 0.68);
+      padding: calc(var(--die-size) * 0.16);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      place-items: center;
+      backface-visibility: hidden;
+      transition: border-color 180ms ease;
+    }
+
+    .face-1 { transform: rotateY(0deg) translateZ(var(--half)); }
+    .face-6 { transform: rotateY(180deg) translateZ(var(--half)); }
+    .face-2 { transform: rotateY(90deg) translateZ(var(--half)); }
+    .face-5 { transform: rotateY(-90deg) translateZ(var(--half)); }
+    .face-3 { transform: rotateX(90deg) translateZ(var(--half)); }
+    .face-4 { transform: rotateX(-90deg) translateZ(var(--half)); }
+
+    .pip {
+      width: calc(var(--die-size) * 0.175);
+      height: calc(var(--die-size) * 0.175);
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #ffffff 0%, #dbeafe 55%, #93c5fd 100%);
+      box-shadow:
+        inset 0 2px 3px rgba(0, 0, 0, 0.45),
+        0 0 10px rgba(56, 189, 248, 0.35);
+    }
+
+    .face-1 .pip {
+      width: calc(var(--die-size) * 0.25);
+      height: calc(var(--die-size) * 0.25);
+      background: radial-gradient(circle at 35% 35%, #e0f2fe 0%, #38bdf8 60%, #0284c7 100%);
+      box-shadow:
+        inset 0 2px 4px rgba(0, 0, 0, 0.4),
+        0 0 16px rgba(56, 189, 248, 0.55);
+    }
+
+    .die-hint {
+      font-size: 0.84rem;
+      color: var(--text-dim);
+    }
+
+    /* Clean Result Block — strictly the requested info */
+    .result-area {
+      width: 100%;
+      min-height: 132px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .result-area.pop {
+      animation: fadeUp 240ms cubic-bezier(0.2, 0.9, 0.3, 1);
+    }
+
+    @keyframes fadeUp {
+      0% { opacity: 0.45; transform: translateY(4px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+
+    .result-placeholder {
+      color: var(--text-muted);
+      font-size: 0.96rem;
+    }
+
+    .result-title {
+      margin: 0;
+      font-size: clamp(1.45rem, 4vw, 2.2rem);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .result-pop {
+      margin: 0;
+      font-size: clamp(1rem, 2.4vw, 1.15rem);
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .result-pop strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .maps-link {
+      margin-top: 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 10px 18px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(56, 189, 248, 0.38);
+      color: #e0f2fe;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.92rem;
+      transition: background 150ms ease, border-color 150ms ease, transform 150ms ease;
+    }
+
+    .maps-link:hover, .maps-link:focus-visible {
+      background: rgba(56, 189, 248, 0.24);
+      border-color: var(--accent);
+      transform: translateY(-1px);
+      outline: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .die-cube {
+        transition-duration: 120ms;
+      }
+      .result-area.pop {
+        animation: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <div class="center-stage">
+      <div class="die-wrapper">
+        <button
+          id="dieButton"
+          class="die-hit"
+          type="button"
+          aria-label="Tirar el dado 3D para sortear una localidad del AMBA"
+        >
+          <div class="die-shadow" aria-hidden="true"></div>
+          <div class="die-scene" aria-hidden="true">
+            <div id="dieCube" class="die-cube">
+              <div class="die-core die-core-x"></div>
+              <div class="die-core die-core-y"></div>
+              <div class="die-core die-core-z"></div>
+
+              <div class="die-face face-1">
+                <span></span><span></span><span></span>
+                <span></span><span class="pip"></span><span></span>
+                <span></span><span></span><span></span>
+              </div>
+              <div class="die-face face-2">
+                <span class="pip"></span><span></span><span></span>
+                <span></span><span></span><span></span>
+                <span></span><span></span><span class="pip"></span>
+              </div>
+              <div class="die-face face-3">
+                <span class="pip"></span><span></span><span></span>
+                <span></span><span class="pip"></span><span></span>
+                <span></span><span></span><span class="pip"></span>
+              </div>
+              <div class="die-face face-4">
+                <span class="pip"></span><span></span><span class="pip"></span>
+                <span></span><span></span><span></span>
+                <span class="pip"></span><span></span><span class="pip"></span>
+              </div>
+              <div class="die-face face-5">
+                <span class="pip"></span><span></span><span class="pip"></span>
+                <span></span><span class="pip"></span><span></span>
+                <span class="pip"></span><span></span><span class="pip"></span>
+              </div>
+              <div class="die-face face-6">
+                <span class="pip"></span><span></span><span class="pip"></span>
+                <span class="pip"></span><span></span><span class="pip"></span>
+                <span class="pip"></span><span></span><span class="pip"></span>
+              </div>
+            </div>
+          </div>
+        </button>
+        <span id="dieHint" class="die-hint">Tocá el dado</span>
+      </div>
+
+      <section id="resultArea" class="result-area" aria-live="polite">
+        <p class="result-placeholder">Tocá o hacé clic en el dado para sortear una localidad.</p>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    (() => {
+      "use strict";
+
+      // [nombre, partido_comuna, poblacion, lat, lon]
+      const PLACES = [["Constitución","Comuna 1",43838,-34.626822,-58.387188],["Monserrat","Comuna 1",41435,-34.613223,-58.383058],["Puerto Madero","Comuna 1",10935,-34.607819,-58.362303],["Retiro","Comuna 1",67177,-34.594603,-58.37566],["San Nicolás","Comuna 1",36421,-34.60377,-58.381597],["San Telmo","Comuna 1",21195,-34.620542,-58.371712],["Recoleta","Comuna 2",160609,-34.588044,-58.397182],["Balvanera","Comuna 3",143659,-34.608787,-58.401784],["San Cristóbal","Comuna 3",49878,-34.623784,-58.402122],["Barracas","Comuna 4",97982,-34.637524,-58.374392],["La Boca","Comuna 4",44205,-34.632127,-58.36077],["Nueva Pompeya","Comuna 4",44180,-34.652057,-58.415998],["Parque Patricios","Comuna 4",40657,-34.637282,-58.405396],["Almagro","Comuna 5",142769,-34.605783,-58.419101],["Boedo","Comuna 5",49680,-34.625579,-58.416086],["Caballito","Comuna 6",201764,-34.616275,-58.440551],["Flores","Comuna 7",151440,-34.628534,-58.463686],["Parque Chacabuco","Comuna 7",61822,-34.635277,-58.439028],["Villa Lugano","Comuna 8",136747,-34.675735,-58.475112],["Villa Riachuelo","Comuna 8",15581,-34.693552,-58.468939],["Villa Soldati","Comuna 8",51560,-34.663888,-58.444537],["Liniers","Comuna 9",47093,-34.63871,-58.521239],["Mataderos","Comuna 9",67455,-34.660114,-58.502934],["Parque Avellaneda","Comuna 9",53360,-34.647447,-58.484029],["Floresta","Comuna 10",36846,-34.630044,-58.482519],["Monte Castro","Comuna 10",35825,-34.619861,-58.505976],["Vélez Sarsfield","Comuna 10",34811,-34.631472,-58.492373],["Versalles","Comuna 10",16024,-34.630027,-58.523931],["Villa Luro","Comuna 10",34645,-34.638929,-58.500777],["Villa Real","Comuna 10",13745,-34.620621,-58.526868],["Villa del Parque","Comuna 11",61236,-34.605658,-58.492586],["Villa Devoto","Comuna 11",71602,-34.599332,-58.512223],["Villa General Mitre","Comuna 11",34250,-34.610479,-58.467609],["Villa Santa Rita","Comuna 11",34817,-34.615408,-58.483663],["Coghlan","Comuna 12",20803,-34.558925,-58.474375],["Saavedra","Comuna 12",53665,-34.554898,-58.486327],["Villa Pueyrredón","Comuna 12",46603,-34.584525,-58.501836],["Villa Urquiza","Comuna 12",114293,-34.572062,-58.489257],["Belgrano","Comuna 13",142129,-34.562073,-58.456555],["Colegiales","Comuna 13",55242,-34.575823,-58.448619],["Núñez","Comuna 13",64959,-34.548807,-58.463228],["Palermo","Comuna 14",247252,-34.581237,-58.421015],["Agronomía","Comuna 15",13750,-34.592309,-58.489682],["Chacarita","Comuna 15",31321,-34.585265,-58.453955],["Parque Chas","Comuna 15",18755,-34.582546,-58.479229],["Paternal","Comuna 15",21092,-34.598871,-58.466453],["Villa Crespo","Comuna 15",87877,-34.599876,-58.438815],["Villa Ortúzar","Comuna 15",22470,-34.578671,-58.469482],["Adrogué","Almirante Brown",27731,-34.797373,-58.388453],["Burzaco","Almirante Brown",92915,-34.828172,-58.391034],["Claypole","Almirante Brown",45282,-34.797559,-58.335204],["Don Orione","Almirante Brown",44497,-34.819292,-58.341854],["Glew","Almirante Brown",79686,-34.888336,-58.382787],["José Mármol","Almirante Brown",41437,-34.786317,-58.369842],["Longchamps","Almirante Brown",56379,-34.86073,-58.389185],["Malvinas Argentinas","Almirante Brown",28218,-34.818755,-58.423388],["Ministro Rivadavia","Almirante Brown",25542,-34.844021,-58.362754],["Rafael Calzada","Almirante Brown",59696,-34.79736,-58.361671],["San Francisco Solano","Almirante Brown",29884,-34.785653,-58.319568],["San José","Almirante Brown",51942,-34.763632,-58.343391],["Avellaneda","Avellaneda",54057,-34.66383,-58.362737],["Dock Sud","Avellaneda",46531,-34.650134,-58.344902],["Gerli","Avellaneda",38554,-34.683773,-58.374441],["Piñeyro","Avellaneda",30304,-34.668084,-58.387747],["Sarandí","Avellaneda",47422,-34.681796,-58.346311],["Villa Domínico","Avellaneda",61835,-34.694577,-58.330456],["Wilde","Avellaneda",87414,-34.704079,-58.31721],["Berazategui","Berazategui",101555,-34.763016,-58.212169],["Berazategui Oeste","Berazategui",88605,-34.777003,-58.238886],["Carlos Tomas Sourigues","Berazategui",12867,-34.806252,-58.215388],["El Pato","Berazategui",18105,-34.88483,-58.173852],["Guillermo Enrique Hudson","Berazategui",63074,-34.791847,-58.151619],["Juan María Gutiérrez","Berazategui",17870,-34.833909,-58.183808],["Pereyra","Berazategui",1897,-34.836179,-58.094289],["Plátanos","Berazategui",17220,-34.781808,-58.170186],["Ranelagh","Berazategui",21564,-34.787787,-58.203185],["Villa España","Berazategui",15571,-34.775472,-58.199442],["Barrio Banco Provincia","Berisso",1632,-34.874295,-57.854726],["Barrio Universitario","Berisso",954,-34.902348,-57.924829],["Berisso","Berisso",15263,-34.870294,-57.883325],["El Carmen","Berisso",7771,-34.930281,-57.885311],["Los Talas","Berisso",516,-34.911024,-57.784269],["Los Talas-Villa Zula","Berisso",2815,-34.89296,-57.8229],["Villa Argüello","Berisso",7385,-34.906933,-57.916348],["Villa Dolores","Berisso",7539,-34.878731,-57.867376],["Villa Independencia","Berisso",6867,-34.882168,-57.859509],["Villa Nueva","Berisso",3327,-34.895272,-57.907496],["Villa Porteña","Berisso",17729,-34.887155,-57.898086],["Villa Progreso","Berisso",11819,-34.924053,-57.899885],["Villa San Carlos","Berisso",10447,-34.876971,-57.874397],["Villa Zula","Berisso",5879,-34.882976,-57.844716],["Barrio Cerrado El Retiro","Brandsen",47,-35.176644,-58.060662],["Barrio Las Plantaciones","Brandsen",72,-35.145029,-58.207001],["Club de Campo Las Malvinas","Brandsen",25,-35.213998,-58.243303],["Coronel Brandsen","Brandsen",24390,-35.167959,-58.23733],["Country Area 60","Brandsen",71,-35.11711,-58.111962],["Country Campos de Roca I","Brandsen",197,-35.116077,-58.094497],["Country Campos de Roca II","Brandsen",101,-35.127096,-58.088335],["Country El Mirador","Brandsen",39,-35.31497,-58.04785],["El Mirador","Brandsen",266,-35.312271,-58.058603],["Haras del Sur II","Brandsen",125,-35.148809,-58.041989],["Haras del Sur III","Brandsen",35,-35.129669,-58.074104],["Posada de los Lagos","Brandsen",61,-35.150727,-58.045615],["Altamirano","Brandsen",254,-35.361002,-58.151158],["Barrio Las Golondrinas","Brandsen",581,-35.001108,-58.130548],["Barrio Los Bosquecitos","Brandsen",276,-35.103775,-58.184869],["Barrio Parque Las Acacias","Brandsen",771,-35.098581,-58.277255],["Gómez","Brandsen",436,-35.067543,-58.16604],["Jeppener","Brandsen",2793,-35.277703,-58.198145],["Oliden","Brandsen",242,-35.184481,-57.949075],["Alto Los Cardales","Campana",3273,-34.309399,-58.9744],["Campana","Campana",97991,-34.163228,-58.959164],["Chacras Río Luján","Campana",2324,-34.306099,-58.911969],["Río Luján","Campana",647,-34.278641,-58.897606],["Barrio Los Pioneros (Barrio Tavella)","Campana",1776,-34.252524,-58.959744],["Alejandro Petión","Cañuelas",4023,-34.977611,-58.674551],["Barrio Los Pozos","Cañuelas",2196,-34.938021,-58.730535],["Barrio San Esteban","Cañuelas",4454,-34.960902,-58.728818],["Barrio Santa Rosa","Cañuelas",1118,-34.951898,-58.744213],["Cañuelas","Cañuelas",36975,-35.053839,-58.761991],["Manuel Belgrano","Cañuelas",650,-34.898994,-58.651376],["Máximo Paz","Cañuelas",13628,-34.940532,-58.616096],["Santa Anita","Cañuelas",681,-34.9305,-58.7044],["Vicente Casares","Cañuelas",803,-34.965536,-58.651841],["Barrio El Taladro","Cañuelas",449,-35.071452,-58.86531],["Chacras de La Trinidad","Cañuelas",24,-35.022713,-58.652401],["Gobernador Udaondo","Cañuelas",420,-35.302673,-58.595979],["Uribelarrea","Cañuelas",1660,-35.123831,-58.892036],["El Dique","Ensenada",12657,-34.895478,-57.933209],["Ensenada","Ensenada",34980,-34.862418,-57.908942],["Isla Santiago","Ensenada",222,-34.84552,-57.894783],["Punta Lara","Ensenada",16093,-34.809816,-57.983799],["Reserva Natural","Ensenada",26,-34.7911,-57.9969],["Belén de Escobar","Escobar",91292,-34.345471,-58.79281],["Garín","Escobar",76722,-34.423034,-58.739461],["Ingeniero Maschwitz","Escobar",34589,-34.389235,-58.737867],["Loma Verde","Escobar",8600,-34.330701,-58.845808],["Maquinista Francisco Savio Este","Escobar",25176,-34.40065,-58.776292],["Matheu","Escobar",18303,-34.385245,-58.827806],["Paraná de las Palmas","Escobar",179,-34.24844,-58.73026],["9 de Abril","Esteban Echeverría",61594,-34.762788,-58.487548],["Canning","Esteban Echeverría",13894,-34.857018,-58.497907],["El Jagüel","Esteban Echeverría",57080,-34.830853,-58.494884],["Luis Guillón","Esteban Echeverría",43665,-34.802642,-58.450675],["Monte Grande","Esteban Echeverría",161647,-34.816356,-58.468264],["Altos del Cañadón","Exaltación de la Cruz",27,-34.332081,-59.102561],["Arroyo De La Cruz","Exaltación de la Cruz",1564,-34.330215,-59.113973],["Barrio El Remanso-Barrio Los Pinos","Exaltación de la Cruz",5547,-34.389772,-59.080778],["Barrio El Zorzal","Exaltación de la Cruz",918,-34.392319,-59.129258],["Parada Orlando","Exaltación de la Cruz",1506,-34.32651,-59.076749],["Pavón","Exaltación de la Cruz",5860,-34.39318,-59.034704],["Pinares Country Club","Exaltación de la Cruz",44,-34.343204,-59.130083],["Capilla del Señor","Exaltación de la Cruz",11191,-34.287244,-59.102021],["Diego Gaynor","Exaltación de la Cruz",384,-34.286884,-59.222224],["El Chaja","Exaltación de la Cruz",64,-34.18149,-59.250265],["El Malacate","Exaltación de la Cruz",377,-34.340754,-59.197768],["La Macarena","Exaltación de la Cruz",77,-34.232918,-59.077157],["Las Vizcachas","Exaltación de la Cruz",86,-34.304405,-59.034144],["Los Cardales","Exaltación de la Cruz",10347,-34.330611,-58.987169],["Torres","Exaltación de la Cruz",138,-34.429906,-59.121956],["Canning","Ezeiza",5362,-34.877394,-58.507533],["Carlos Spegazzini","Ezeiza",34711,-34.911747,-58.592167],["El Trébol","Ezeiza",17825,-34.87756,-58.541813],["Ezeiza Norte","Ezeiza",39443,-34.849,-58.523],["Ezeiza Sur","Ezeiza",20347,-34.8615,-58.524],["La Unión","Ezeiza",27764,-34.875566,-58.541981],["Tristán Suárez","Ezeiza",53168,-34.890959,-58.566554],["Bosques","Florencio Varela",75463,-34.816611,-58.231314],["El Tropezón","Florencio Varela",4569,-34.946524,-58.267275],["Estanislao Severo Zeballos","Florencio Varela",27249,-34.81418,-58.241218],["Gobernador Julio A. Costa","Florencio Varela",80740,-34.807548,-58.303851],["Ingeniero Juan Allan","Florencio Varela",48789,-34.866683,-58.198557],["La Capilla","Florencio Varela",1594,-34.925692,-58.264698],["San Juan Bautista","Florencio Varela",144484,-34.808986,-58.27615],["Villa Brown","Florencio Varela",9609,-34.871296,-58.275495],["Villa San Luis","Florencio Varela",15161,-34.857377,-58.273813],["Villa Santa Rosa","Florencio Varela",34729,-34.837064,-58.28218],["Villa Vatteone","Florencio Varela",45716,-34.826974,-58.271402],["Barrio Morabo","General Rodríguez",5032,-34.556685,-58.938385],["Barrio Ruta 24 Km. 10","General Rodríguez",2039,-34.684306,-58.958293],["Country Club Bosque Real","General Rodríguez",1634,-34.589847,-58.906007],["General Rodríguez","General Rodríguez",132385,-34.608206,-58.95108],["Aero Country Club","General Rodríguez",128,-34.678136,-59.041539],["Barrio Ruta 24 Km 23.5","General Rodríguez",486,-34.71461,-59.0563],["Barrio Parque General San Martín","General San Martín",975,-34.565637,-58.586132],["Billinghurst","General San Martín",18493,-34.575208,-58.574739],["Ciudad del Libertador General San Martín","General San Martín",33652,-34.579252,-58.539172],["Ciudad Jardín El Libertador","General San Martín",74115,-34.541968,-58.59484],["Villa Ayacucho","General San Martín",3960,-34.589552,-58.553394],["Villa Ballester","General San Martín",40005,-34.548083,-58.557084],["Villa Bernardo Monteagudo","General San Martín",7855,-34.589533,-58.540871],["Villa Chacabuco","General San Martín",6007,-34.582015,-58.527172],["Villa Coronel José María Zapiola","General San Martín",23278,-34.558868,-58.57665],["Villa General Eugenio Necochea","General San Martín",34928,-34.512498,-58.579833],["Villa General Antonio José De Sucre","General San Martín",7269,-34.545939,-58.568708],["Villa General José Tomás Guido","General San Martín",20489,-34.552657,-58.567153],["Villa General Juan Gregorio de Las Heras","General San Martín",11325,-34.56054,-58.558541],["Villa Godoy Cruz","General San Martín",6308,-34.542749,-58.576523],["Villa Granaderos de San Martín","General San Martín",23106,-34.551072,-58.528865],["Villa Gregoria Matorras","General San Martín",16828,-34.538068,-58.549091],["Villa José León Suárez","General San Martín",19708,-34.530995,-58.576311],["Villa Juan Martín de Pueyrredón","General San Martín",17271,-34.572067,-58.562337],["Villa Libertad","General San Martín",15031,-34.584278,-58.562612],["Villa Lynch","General San Martín",3725,-34.592143,-58.524059],["Villa Maipú","General San Martín",23873,-34.568895,-58.524441],["Villa María Irene de los Remedios de Escalada","General San Martín",1011,-34.564911,-58.592619],["Villa Marqués Alejandro María de Aguado","General San Martín",12337,-34.556362,-58.538825],["Villa Parque Presidente Figueroa Alcorta","General San Martín",3752,-34.594521,-58.53253],["Villa Parque San Lorenzo","General San Martín",4532,-34.563591,-58.533178],["Villa San Andrés","General San Martín",10734,-34.565074,-58.541871],["Villa Yapeyú","General San Martín",3936,-34.571503,-58.548625],["Hurlingham","Hurlingham",62040,-34.589838,-58.637417],["Villa Santos Tesei","Hurlingham",68947,-34.619959,-58.640162],["William C. Morris","Hurlingham",54374,-34.579698,-58.657078],["Ituzaingó Centro","Ituzaingó",111749,-34.650604,-58.671722],["Ituzaingó Sur","Ituzaingó",20505,-34.663766,-58.665478],["Villa Gobernador Udaondo","Ituzaingó",45729,-34.618346,-58.696724],["Del Viso","José C. Paz",15773,-34.476082,-58.799352],["José C. Paz","José C. Paz",295236,-34.521746,-58.755374],["Tortuguitas","José C. Paz",15518,-34.488215,-58.778268],["20 de Junio","La Matanza",2443,-34.776154,-58.729567],["Aldo Bonzi","La Matanza",15762,-34.706984,-58.519169],["Ciudad Evita","La Matanza",91492,-34.715773,-58.534946],["González Catán","La Matanza",287036,-34.773025,-58.644039],["Gregorio de Laferrere","La Matanza",253993,-34.746994,-58.589257],["Isidro Casanova","La Matanza",171820,-34.71097,-58.585808],["La Tablada","La Matanza",97729,-34.686462,-58.525646],["Lomas del Mirador","La Matanza",60675,-34.665277,-58.531774],["Rafael Castillo","La Matanza",187922,-34.709099,-58.625634],["Ramos Mejía","La Matanza",109081,-34.645499,-58.559666],["San Justo","La Matanza",118999,-34.681142,-58.563739],["Tapiales","La Matanza",11588,-34.699052,-58.507858],["Villa Celina","La Matanza",94812,-34.701358,-58.486478],["Villa Eduardo Madero","La Matanza",41928,-34.688132,-58.493174],["Villa Luzuriaga","La Matanza",84410,-34.663531,-58.582392],["Virrey Del Pino","La Matanza",207478,-34.837654,-58.646968],["Gerli","Lanús",34233,-34.690832,-58.381932],["Lanús Este","Lanús",57306,-34.71416,-58.374306],["Lanús Oeste","Lanús",158517,-34.703771,-58.40056],["Monte Chingolo","Lanús",84576,-34.729585,-58.354221],["Remedios de Escalada de San Martín","Lanús",81229,-34.72591,-58.396702],["Valentín Alsina","Lanús",44220,-34.671414,-58.409049],["Abasto","La Plata",12110,-34.986759,-58.090866],["Altos de San Lorenzo","La Plata",42328,-34.950143,-57.943927],["Ángel Etcheverry","La Plata",8103,-35.024481,-58.078138],["Arana","La Plata",6549,-34.999603,-57.892466],["Arturo Seguí","La Plata",7880,-34.891347,-58.131936],["Casco Urbano","La Plata",218815,-34.915496,-57.947988],["City Bell","La Plata",32119,-34.867474,-58.047423],["Colonia Urquiza","La Plata",1158,-34.940241,-58.094267],["El Peligro","La Plata",5540,-34.944909,-58.171153],["El Rincón","La Plata",5180,-34.87774,-58.09478],["Joaquín Gorina","La Plata",9105,-34.905447,-58.043637],["José Hernández","La Plata",10799,-34.898859,-58.010635],["José Melchor Romero","La Plata",35297,-34.945675,-58.036481],["Lisandro Olmos","La Plata",22061,-34.999057,-58.048616],["Los Hornos","La Plata",74726,-34.959356,-57.980734],["Los Porteños","La Plata",3773,-34.91336,-58.079783],["Manuel B. Gonnet","La Plata",17552,-34.881855,-58.010321],["Ringuelet","La Plata",17551,-34.884804,-57.991508],["San Carlos","La Plata",57727,-34.937527,-58.010005],["Savoia","La Plata",8174,-34.863826,-58.036227],["Tolosa","La Plata",43553,-34.891765,-57.974173],["Villa Castells","La Plata",13808,-34.873719,-58.004742],["Villa Elisa","La Plata",24273,-34.851467,-58.085433],["Villa Elvira","La Plata",70558,-34.939444,-57.920833],["Villa Parque Sicardi","La Plata",6494,-34.987491,-57.859752],["Martín García","La Plata",109,-34.186979,-58.252814],["Banfield","Lomas de Zamora",61072,-34.744714,-58.392926],["Ingeniero Budge","Lomas de Zamora",50735,-34.718536,-58.462434],["Llavallol","Lomas de Zamora",40789,-34.793071,-58.426279],["Lomas de Zamora","Lomas de Zamora",83826,-34.759613,-58.399469],["Parque Barón","Lomas de Zamora",39819,-34.766944,-58.436805],["San José","Lomas de Zamora",62079,-34.762526,-58.36213],["Santa Albertina","Lomas de Zamora",50036,-34.739133,-58.457012],["Santa Catarina","Lomas de Zamora",58833,-34.728595,-58.493837],["Santa Marta","Lomas de Zamora",41792,-34.74969,-58.449677],["Temperley","Lomas de Zamora",59899,-34.772602,-58.389596],["Turdera","Lomas de Zamora",9339,-34.790986,-58.405195],["Villa Centenario","Lomas de Zamora",45037,-34.727361,-58.430587],["Villa Fiorito","Lomas de Zamora",58060,-34.705698,-58.444466],["Villa Lamadrid","Lomas de Zamora",24328,-34.726988,-58.471747],["Barrio Estancia Golf Club","Luján",129,-34.49005,-59.00318],["Club De Campo La Ranita","Luján",52,-34.483581,-59.03556],["Cortínez","Luján",1462,-34.55696,-59.203555],["Country Club Las Praderas","Luján",654,-34.518223,-59.092569],["Jáuregui","Luján",2490,-34.600159,-59.174121],["La Colina","Luján",91,-34.51577,-59.030423],["Lezica y Torrezuri","Luján",1800,-34.585483,-59.058281],["Luján","Luján",86653,-34.566848,-59.114512],["Miralejos","Luján",43,-34.469009,-59.030929],["Open Door","Luján",7041,-34.491492,-59.077505],["Santa Catalina","Luján",126,-34.468701,-59.057062],["Carlos Keen","Luján",995,-34.486752,-59.219546],["Club de Campo Los Puentes","Luján",710,-34.570009,-59.023654],["Estancia Las Lilas","Luján",151,-34.73329,-59.120255],["La Catalina","Luján",54,-34.505457,-59.243836],["Loma Escondida","Luján",138,-34.463994,-59.115807],["Olivera","Luján",2749,-34.627894,-59.2552],["Torres","Luján",2466,-34.430992,-59.127864],["Área de Promoción","Malvinas Argentinas",3389,-34.455832,-58.708597],["Grand Bourg","Malvinas Argentinas",88891,-34.489012,-58.726387],["Ingeniero Adolfo Sourdeaux","Malvinas Argentinas",29738,-34.500471,-58.662036],["Ingeniero Pablo Nogués","Malvinas Argentinas",51614,-34.489472,-58.706092],["Los Polvorines","Malvinas Argentinas",63293,-34.502089,-58.694994],["Malvinas Argentinas","Malvinas Argentinas",1428,-34.494744,-58.699633],["Tierras Altas","Malvinas Argentinas",31364,-34.479877,-58.738391],["Tortuguitas","Malvinas Argentinas",42060,-34.474517,-58.754946],["Villa de Mayo","Malvinas Argentinas",37624,-34.506609,-58.678974],["Barrio Lisandro de la Torre y Santa Marta","Marcos Paz",1584,-34.906292,-58.706548],["Barrio Santa Rosa","Marcos Paz",175,-34.951538,-58.78045],["Marcos Paz","Marcos Paz",61494,-34.784316,-58.835337],["Villars","Marcos Paz",39,-34.815542,-58.93247],["Libertad","Merlo",117049,-34.698638,-58.690232],["Mariano Acosta","Merlo",85341,-34.722921,-58.795406],["Merlo","Merlo",289536,-34.66697,-58.72795],["Pontevedra","Merlo",50636,-34.750259,-58.701257],["San Antonio de Padua","Merlo",38922,-34.662666,-58.698126],["Cuartel V","Moreno",80989,-34.548824,-58.809879],["Francisco Álvarez","Moreno",47510,-34.633192,-58.855466],["La Reja","Moreno",64338,-34.639013,-58.826693],["Moreno Centro","Moreno",35095,-34.65128,-58.79001],["Moreno Norte","Moreno",92777,-34.644153,-58.787219],["Moreno Sur","Moreno",67172,-34.65663,-58.7957],["Paso del Rey","Moreno",56722,-34.653133,-58.761242],["Trujui","Moreno",131155,-34.590737,-58.755625],["Castelar","Morón",110684,-34.651821,-58.646048],["El Palomar","Morón",59232,-34.610856,-58.595681],["Haedo","Morón",39611,-34.643608,-58.594522],["Morón","Morón",101615,-34.647457,-58.621862],["Villa Sarmiento","Morón",18375,-34.633359,-58.570407],["Champagnat","Pilar",29063,-34.493401,-58.987795],["Del Viso","Pilar",58572,-34.450216,-58.798632],["Fátima","Pilar",8613,-34.427883,-58.993668],["La Lonja","Pilar",15410,-34.448486,-58.846096],["Luis Lagomarsino","Pilar",19334,-34.414841,-58.779262],["Manuel Alberti","Pilar",34945,-34.456324,-58.77531],["Manzanares","Pilar",9418,-34.450383,-59.007042],["Manzone","Pilar",5621,-34.508618,-58.861354],["Pilar","Pilar",51703,-34.456982,-58.913912],["Pilar Sur","Pilar",18011,-34.477035,-58.914925],["Presidente Derqui","Pilar",63325,-34.492267,-58.83902],["San Francisco","Pilar",10329,-34.490963,-58.991541],["Villa Astolfi","Pilar",10080,-34.488005,-58.875854],["Villa Rosa","Pilar",49923,-34.415292,-58.869549],["Zelaya","Pilar",9267,-34.371566,-58.86945],["Barrio América Unida","Presidente Perón",5645,-34.883234,-58.417778],["Guernica","Presidente Perón",94004,-34.917987,-58.382157],["Residencial Extraurbano Norte","Presidente Perón",1512,-34.90819,-58.38578],["Residencial Extraurbano Sur","Presidente Perón",833,-34.90953,-58.37584],["Bernal","Quilmes",36200,-34.710902,-58.283392],["Bernal Oeste","Quilmes",89404,-34.726297,-58.317914],["Don Bosco","Quilmes",27484,-34.704465,-58.297585],["Ezpeleta","Quilmes",64488,-34.745943,-58.234795],["Ezpeleta Oeste","Quilmes",27607,-34.757213,-58.263957],["Quilmes","Quilmes",137688,-34.720068,-58.254347],["Quilmes Oeste","Quilmes",148915,-34.746054,-58.299125],["San Francisco Solano","Quilmes",63684,-34.779761,-58.311161],["Villa La Florida","Quilmes",36304,-34.77227,-58.292931],["San Fernando","San Fernando",79347,-34.443659,-58.558646],["Victoria","San Fernando",46144,-34.453048,-58.542191],["Virreyes","San Fernando",43391,-34.453752,-58.55434],["Acassuso","San Isidro",11506,-34.46495,-58.51845],["Beccar","San Isidro",63719,-34.460196,-58.531361],["Boulogne Sur Mer","San Isidro",76254,-34.50948,-58.566911],["Martínez","San Isidro",64978,-34.48901,-58.49938],["San Isidro","San Isidro",45401,-34.469883,-58.511294],["Villa Adelina","San Isidro",34120,-34.518856,-58.547356],["Bella Vista","San Miguel",94048,-34.568273,-58.682058],["Campo de Mayo","San Miguel",1554,-34.555063,-58.652214],["Muñiz","San Miguel",35855,-34.552495,-58.704794],["San Miguel","San Miguel",68129,-34.543134,-58.709201],["Santa María","San Miguel",128064,-34.543135,-58.740043],["Alejandro Korn","San Vicente",51068,-34.981412,-58.376726],["Cruz del Sur","San Vicente",275,-34.959512,-58.468907],["El Lauquen Club de Campo","San Vicente",967,-34.934124,-58.490185],["Principado Ciudad Náutica","San Vicente",182,-34.938825,-58.494878],["San Lucas","San Vicente",253,-34.968404,-58.477724],["San Vicente","San Vicente",38953,-35.025902,-58.422404],["Santa Clara al Sur","San Vicente",42,-34.97833,-58.499714],["Santa Rita","San Vicente",433,-34.966015,-58.473021],["Domselaar","San Vicente",4814,-35.073894,-58.290458],["Benavídez","Tigre",61974,-34.411573,-58.689928],["Dique Luján","Tigre",16922,-34.361305,-58.686561],["Don Torcuato","Tigre",73610,-34.488659,-58.626649],["El Talar","Tigre",48031,-34.463581,-58.661352],["General Pacheco","Tigre",57183,-34.454923,-58.634149],["Nordelta","Tigre",18234,-34.41438,-58.649458],["Ricardo Rojas","Tigre",25718,-34.458453,-58.683043],["Rincón de Milberg","Tigre",35288,-34.41046,-58.601996],["Tigre","Tigre",67543,-34.424813,-58.575528],["Troncos del Talar","Tigre",34564,-34.45481,-58.613341],["11 de Septiembre","Tres de Febrero",6753,-34.565994,-58.618596],["Caseros","Tres de Febrero",98221,-34.607936,-58.563939],["Churruca","Tres de Febrero",4434,-34.559089,-58.621086],["Ciudad Jardín Lomas del Palomar","Tres de Febrero",16714,-34.602057,-58.591813],["Ciudadela","Tres de Febrero",71681,-34.637915,-58.539343],["El Libertador","Tres de Febrero",11938,-34.555427,-58.612811],["José Ingenieros","Tres de Febrero",10704,-34.617168,-58.535948],["Loma Hermosa","Tres de Febrero",23564,-34.568675,-58.602142],["Martín Coronado","Tres de Febrero",22513,-34.583768,-58.596704],["Pablo Podestá","Tres de Febrero",21612,-34.584949,-58.611638],["Remedios de Escalada","Tres de Febrero",10510,-34.570973,-58.619803],["Sáenz Peña","Tres de Febrero",14624,-34.600149,-58.527633],["Santos Lugares","Tres de Febrero",19759,-34.603007,-58.540825],["Villa Bosch","Tres de Febrero",24073,-34.586816,-58.573806],["Villa Raffo","Tres de Febrero",5219,-34.6084,-58.530915],["Carapachay","Vicente López",16914,-34.528205,-58.534613],["Florida","Vicente López",49536,-34.532011,-58.492825],["Florida Oeste","Vicente López",28227,-34.538507,-58.515459],["La Lucila","Vicente López",13554,-34.498695,-58.488602],["Munro","Vicente López",34797,-34.529805,-58.525183],["Olivos","Vicente López",77296,-34.50932,-58.481396],["Vicente López","Vicente López",24790,-34.52574,-58.47415],["Villa Adelina","Vicente López",8707,-34.526505,-58.545468],["Villa Martelli","Vicente López",26720,-34.551304,-58.506627],["Barrio Saavedra-Barrio Bosch","Zárate",3582,-34.138027,-59.005403],["El Casco Country Club","Zárate",812,-34.128665,-59.084723],["Escalada","Zárate",406,-34.158147,-59.113671],["Estancia Smithfield","Zárate",662,-34.120512,-59.009012],["Zárate","Zárate",109443,-34.098917,-59.029663],["Acceso a Lima","Zárate",315,-34.081579,-59.202961],["Barrio El Mangrullo","Zárate",219,-34.116304,-59.125346],["Chacras de Olivia","Zárate",26,-34.03107,-59.282415],["Chacras del Paraná","Zárate",125,-33.972576,-59.259845],["Lima","Zárate",13871,-34.044795,-59.196149],["Puente Urquiza","Zárate",193,-33.913109,-58.894479],["Puerto Panal","Zárate",141,-34.048319,-59.131203],["Ruta 9 Km 107","Zárate",51,-34.061566,-59.281519]];
+      const fmt = new Intl.NumberFormat("es-AR");
+      const STORAGE_KEY = "amba_dado_cooldown_v1";
+
+      const FACE_ROTATIONS = {
+        1: { x: -12, y: 14, z: 0 },
+        2: { x: -12, y: -76, z: 0 },
+        3: { x: -102, y: 0, z: 14 },
+        4: { x: 78, y: 0, z: -14 },
+        5: { x: -12, y: 104, z: 0 },
+        6: { x: -12, y: 194, z: 0 },
+      };
+
+      const dieButton = document.getElementById("dieButton");
+      const dieCube = document.getElementById("dieCube");
+      const dieHint = document.getElementById("dieHint");
+      const resultArea = document.getElementById("resultArea");
+
+      let rotX = -22;
+      let rotY = 30;
+      let rotZ = 0;
+      let rollSeq = 0;
+
+      // Silent rational sliding-window anti-repetition queue (250 rolls)
+      const COOLDOWN_LIMIT = 250;
+      let recentQueue = [];
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+          const list = Array.isArray(parsed) ? parsed : parsed?.queue;
+          if (Array.isArray(list)) {
+            recentQueue = list
+              .filter(i => Number.isInteger(i) && i >= 0 && i < PLACES.length)
+              .slice(-COOLDOWN_LIMIT);
+          }
+        } catch {}
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(recentQueue));
+        } catch {}
+      }
+
+      function randomInt(max) {
+        if (window.crypto && window.crypto.getRandomValues) {
+          const buf = new Uint32Array(1);
+          const limit = Math.floor(0x100000000 / max) * max;
+          let r;
+          do {
+            window.crypto.getRandomValues(buf);
+            r = buf[0];
+          } while (r >= limit);
+          return r % max;
+        }
+        return Math.floor(Math.random() * max);
+      }
+
+      function pickNextIndex() {
+        const blocked = new Set(recentQueue.slice(-COOLDOWN_LIMIT));
+        const candidates = [];
+        for (let i = 0; i < PLACES.length; i++) {
+          if (!blocked.has(i)) candidates.push(i);
+        }
+        const pool = candidates.length > 0 ? candidates : Array.from({ length: PLACES.length }, (_, i) => i);
+        const idx = pool[randomInt(pool.length)];
+
+        recentQueue.push(idx);
+        if (recentQueue.length > COOLDOWN_LIMIT) {
+          recentQueue = recentQueue.slice(-COOLDOWN_LIMIT);
+        }
+        saveState();
+        return idx;
+      }
+
+      function spinDie() {
+        const face = randomInt(6) + 1;
+        const target = FACE_ROTATIONS[face];
+
+        const spinX = (randomInt(2) + 1) * 360;
+        const spinY = (randomInt(2) + 1) * 360;
+        const spinZ = 360;
+
+        const curModX = ((rotX % 360) + 360) % 360;
+        const curModY = ((rotY % 360) + 360) % 360;
+        const curModZ = ((rotZ % 360) + 360) % 360;
+        const tgtModX = ((target.x % 360) + 360) % 360;
+        const tgtModY = ((target.y % 360) + 360) % 360;
+        const tgtModZ = ((target.z % 360) + 360) % 360;
+
+        rotX += spinX + ((tgtModX - curModX + 360) % 360);
+        rotY += spinY + ((tgtModY - curModY + 360) % 360);
+        rotZ += spinZ + ((tgtModZ - curModZ + 360) % 360);
+
+        dieCube.style.transform = `rotateX(${rotX}deg) rotateY(${rotY}deg) rotateZ(${rotZ}deg)`;
+      }
+
+      function renderResult(item) {
+        const [nombre, partido, poblacion, lat, lon] = item;
+
+        resultArea.classList.remove("pop");
+        void resultArea.offsetWidth;
+        resultArea.classList.add("pop");
+        resultArea.innerHTML = "";
+
+        const title = document.createElement("p");
+        title.className = "result-title";
+        const strongTitle = document.createElement("strong");
+        strongTitle.textContent = `${nombre}, ${partido}`;
+        title.appendChild(strongTitle);
+
+        const pop = document.createElement("p");
+        pop.className = "result-pop";
+        pop.append("Población: ");
+        const strongPop = document.createElement("strong");
+        strongPop.textContent = fmt.format(poblacion);
+        pop.appendChild(strongPop);
+
+        const link = document.createElement("a");
+        link.className = "maps-link";
+        link.href = `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.innerHTML = `
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
+            <circle cx="12" cy="10" r="3"/>
+          </svg>
+          <span>Ver en Google Maps</span>
+        `;
+
+        resultArea.append(title, pop, link);
+      }
+
+      function roll() {
+        const seq = ++rollSeq;
+        const idx = pickNextIndex();
+
+        dieButton.classList.add("rolling");
+        dieHint.textContent = "Sorteando...";
+        spinDie();
+
+        const delay = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 60 : 300;
+        setTimeout(() => {
+          if (seq !== rollSeq) return;
+          renderResult(PLACES[idx]);
+        }, delay);
+
+        setTimeout(() => {
+          if (seq !== rollSeq) return;
+          dieButton.classList.remove("rolling");
+          dieHint.textContent = "Tocá el dado";
+        }, 580);
+      }
+
+      dieButton.addEventListener("click", roll);
+
+      document.addEventListener("keydown", e => {
+        const tag = (e.target && e.target.tagName) || "";
+        if (tag === "A") return;
+        if (e.code === "Space" || (e.code === "Enter" && tag !== "BUTTON")) {
+          e.preventDefault();
+          roll();
+        }
+      });
+
+      loadState();
+    })();
+  </script>
+</body>
+</html>
